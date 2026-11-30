@@ -1,4 +1,3 @@
-@"
 # Virtual environments (at any depth)
 .venv/
 venv/
@@ -14,10 +13,14 @@ ENV/
 # Python cache & Jupyter
 __pycache__/
 *.py[cod]
-*.pytest_cache
+.pytest_cache/
 .ipynb_checkpoints/
-"@ | Set-Content -Path .gitignore -Encoding utf8
 
 # IDE settings
 .idea/
 .vscode/
+
+# Coursework deliverables — submit via course portal, not Git
+*.pdf
+CS725_Expanded_Presentation.pdf
+ML_Project_Report.pdf

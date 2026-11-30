@@ -35,6 +35,37 @@ That is the whole idea: **a good suggestion should flip the model *and* be somet
 
 The rule checker is plain code in [warning_system.py](cs725_starter/warning_system.py) — not another ML model — so you can read exactly why something was blocked.
 
+## Key findings
+
+> **Read this first:** the numbers below are from the built-in **synthetic demo data** (6,000 fabricated rows, 100 queries per model, seed 42). They show the pipeline works and illustrate the flip-vs-feasibility gap — they are **not evidence about real people**. For a citable result, re-run with `--dataset adult` (see [Demo data vs real data](#demo-data-vs-real-data)) and quote those numbers instead. Full methodology, discussion, and the course report/slides are submitted via the course portal and are intentionally not in this repo.
+
+**Classifiers** (synthetic hold-out, n=1,500):
+
+| Model | Accuracy | F1 (>50K) | ROC AUC |
+|---|---:|---:|---:|
+| Logistic Regression | 0.790 | 0.432 | 0.781 |
+| Random Forest | 0.787 | 0.395 | 0.763 |
+
+**Counterfactuals** (100 predicted `<=50K` profiles per model):
+
+| Model | Method | Flipped | Passed rules |
+|---|---|---:|---:|
+| Logistic Regression | Without rules | 100/100 | 0/100 |
+| Logistic Regression | With rules | 17/100 | 17/100 |
+| Random Forest | Without rules | 99/100 | 7/100 |
+| Random Forest | With rules | 14/100 | 14/100 |
+
+![Flip rate vs feasible flip rate](graphs/04_flip_vs_feasible.png)
+
+What this shows:
+
+- **Flipping is easy; flipping feasibly is hard.** Almost every unconstrained suggestion changes the model's mind, but 93–100% break the actionability rules — most often by changing age, education, or capital gain.
+- **Constraining the search trades coverage for validity.** Restricting changes to `hours-per-week` (+1 to +15, max 65) flips far fewer profiles (14–17%), but every flip it returns passes the checker.
+- **The gap, not either number alone, is the finding.** Reporting only flip rate would overstate how useful model suggestions are by roughly 6x on this demo.
+- **Caveat on the comparison:** the two searches use different candidate budgets and the constrained search pre-filters rule-breaking candidates, so "100% of constrained flips pass" is partly by construction. Treat this as a demonstration; a fair head-to-head needs the same generator and budget for both methods (see [Ideas for later](#ideas-for-later)).
+
+Reproduce these tables from `cs725_starter/outputs/classifier_metrics.json` and `cs725_starter/outputs/comparison_summary.csv` after a run; more charts are in [graphs/index.html](graphs/index.html).
+
 ## Try it
 
 You need Python 3.10+.
@@ -89,7 +120,7 @@ Results land in `cs725_starter/outputs/`:
 | `demo_example.json` | One full worked example |
 | `demo_dashboard.html` | Interactive page to explore the results (in `cs725_starter/`) |
 
-On the fake data, the pattern is clear: without rules, almost every suggestion flips the model (99–100 out of 100) but almost none are realistic (0–7). With rules, fewer flip (14–17) — but all of them pass the check.
+See [Key findings](#key-findings) above for the summary tables. Note those numbers come from the synthetic demo run, not the real Adult data.
 
 ## Project layout
 
