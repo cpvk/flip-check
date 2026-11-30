@@ -1,93 +1,125 @@
-# FlipCheck — When Is a Counterfactual Actually Actionable?
+# FlipCheck
 
-> **CS 725 · Foundations of Machine Learning** — A model can be flipped easily. FlipCheck asks whether the change that flips it could actually be done.
+**Can you actually do what the model suggests?**
 
-FlipCheck trains income classifiers (`<=50K` vs `>50K`), generates counterfactuals that flip the prediction, and then independently checks each suggestion against an explicit actionability policy. It measures the gap between *changing a model's answer* and *suggesting an admissible action* — it does not claim that following a suggestion will raise real income.
+FlipCheck is a small Python project that tests this question.
+
+It builds a model that predicts if a person earns `<=50K` or `>50K`. Then it tries to find the smallest change that would flip the prediction to `>50K` — for example, working a few more hours a week.
+
+But flipping a model is easy if you cheat. You can just say *"be 20 years older"* or *"already have a degree"*. No one can do that today.
+
+So FlipCheck has a second step: a simple set of rules that checks if a suggestion is realistic or not.
+
+## A quick example
+
+| Suggestion | Model flips? | FlipCheck says |
+|---|---:|---|
+| Age 30 → 50 | Yes | ❌ Blocked — you can't change your age |
+| Hours 35 → 60 hrs/week | Yes | ❌ Blocked — too big a jump (max +15, up to 65) |
+| Hours 35 → 42 hrs/week | Yes | ✅ Pass — small, allowed change |
+| Hours 35 → 48 hrs/week | Yes | ⚠️ Caution — allowed, but +13 hrs may not be easy in real life |
+
+That is the whole idea: **a good suggestion should flip the model *and* be something a person could actually do.**
 
 ## How it works
 
-```
-Profile (<=50K) ──► Fixed classifier ──► Counterfactual search ──► Policy validator ──► Verdict
-                                          ├─ Unconstrained: any feature may change
-                                          └─ Constrained:   hours-per-week only (+1…+15, ≤65)
-```
+1. **Train** — Two models (Logistic Regression and Random Forest) learn from 6 fields: age, education, work hours, capital gain, job, and marital status.
+2. **Suggest** — For people predicted as `<=50K`, FlipCheck searches for a changed profile the model scores as `>50K`. It tries two ways:
+   - *Without rules* — any field can change.
+   - *With rules* — only work hours can change (+1 to +15 hrs, max 65/week).
+3. **Check** — Every suggestion is checked against the rules in [policy.json](cs725_starter/policy.json):
+   - `PASS` — no rule broken
+   - `CAUTION` — allowed, but hard in practice (e.g. a big jump in hours)
+   - `BLOCKED` — breaks a hard rule (changing age, education, marital status, or capital gain; changing job without a way into that job)
+4. **Report** — Results are saved as JSON/CSV, plus an offline dashboard and charts you can open in a browser.
 
-| Verdict | Meaning |
-|---|---|
-| `PASS` | No hard rule flagged the candidate (not proof of real-world feasibility) |
-| `CAUTION` | Hard rules pass, but a practical limit is unverified (e.g. >10 extra hrs/week) |
-| `BLOCKED` | Hard violation — immutable feature changed, hours out of range, or occupation changed without access |
+The rule checker is plain code in [warning_system.py](cs725_starter/warning_system.py) — not another ML model — so you can read exactly why something was blocked.
 
-The validator ([warning_system.py](cs725_starter/warning_system.py)) is transparent rules from [policy.json](cs725_starter/policy.json), not a second ML model. Immutable at decision time: `age`, `education-num`, `marital-status`, `capital-gain`. Actionable: `hours-per-week`. Conditional: `occupation`.
+## Try it
 
-**Classifiers:** Logistic Regression and Random Forest (scikit-learn, threshold 0.5) on 6 features — `age`, `education-num`, `hours-per-week`, `capital-gain`, `occupation`, `marital-status`.
-
-## What the demo shows (synthetic data, 100 negative queries/model)
-
-| Classifier | Generator | Flips | Feasible flips |
-|---|---|---:|---:|
-| Logistic Regression | Unconstrained | 100/100 | 0/100 |
-| Logistic Regression | Constrained | 17/100 | 17/100 |
-| Random Forest | Unconstrained | 99/100 | 7/100 |
-| Random Forest | Constrained | 14/100 | 14/100 |
-
-Unconstrained search almost always flips the model — largely by editing history (age, education, capital gains). Once those edits are banned, far fewer flips survive. *Descriptive only:* the two searches use different candidate spaces/budgets, so this is not a causal effect of constraints. Full numbers: [classifier_metrics.json](cs725_starter/outputs/classifier_metrics.json) · [comparison_summary.csv](cs725_starter/outputs/comparison_summary.csv)
-
-## Quick start
+You need Python 3.10+.
 
 ```bash
 cd cs725_starter
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
 
-python run_demo.py --dataset synthetic        # trains models, runs experiment, builds dashboard
-python -m pytest -q                           # tests for generator + validator
+# Train the models and run the full experiment
+python run_demo.py --dataset synthetic
+
+# Run the tests
+python -m pytest -q
+```
+
+Then open `cs725_starter/demo_dashboard.html` in your browser. It works offline — click through real generated cases and compare suggestions with and without rules.
+
+**Check one person:**
+
+```bash
 python inspect_profile.py --profile example_profile.json --dataset synthetic
 ```
 
-Then open `cs725_starter/demo_dashboard.html` (offline, interactive) in a browser.
+Edit [example_profile.json](cs725_starter/example_profile.json) to try your own profile.
 
-**Charts** (from the repo root, after a run):
+**Make the charts** (from the repo root, after a run):
 
 ```bash
 python generate_graphs.py --results-dir cs725_starter/outputs --output-dir graphs
-# open graphs/index.html  →  8 charts as PNG + SVG, with manifest and summary CSVs
+# then open graphs/index.html
 ```
 
-**Real UCI Adult data:** place the official `adult.data` and `adult.test` in `cs725_starter/data/` (already bundled here), then run `python run_demo.py --dataset adult`. Synthetic mode uses 6,000 fabricated Adult-like rows from [data_pipeline.py](cs725_starter/data_pipeline.py) — a software demo, never to be reported as UCI Adult findings.
+## Demo data vs real data
 
-## Project structure
+By default it runs on **fake data** — 6,000 made-up, Adult-like rows so you can try everything right away. It proves the code works, not anything about real people.
 
-```
-.
-├── README.md                  # this file
-├── generate_graphs.py         # saved outputs → 8 publication charts + gallery
-├── graphs/                    # generated charts (PNG/SVG), index.html, manifest
-└── cs725_starter/
-    ├── run_demo.py            # train → evaluate → generate → validate → dashboard
-    ├── data_pipeline.py       # UCI Adult loader + synthetic data generator
-    ├── counterfactual.py      # auditable grid-search generators (not DiCE)
-    ├── warning_system.py      # rule-based actionability validator
-    ├── policy.json            # machine-readable strict policy (adult_strict_hypothetical_v1)
-    ├── inspect_profile.py     # score one custom profile + its counterfactuals
-    ├── make_dashboard.py      # builds the offline demo_dashboard.html
-    ├── example_profile.json   # sample input for inspect_profile.py
-    ├── data/  models/  outputs/
-    └── reference_toy/         # minimal toy example of the counterfactual idea
+To use the real [UCI Adult](https://doi.org/10.24432/C5XW20) data, put `adult.data` and `adult.test` in `cs725_starter/data/` (copies are already there) and run:
+
+```bash
+python run_demo.py --dataset adult
 ```
 
-Key outputs in `cs725_starter/outputs/`: `classifier_metrics.json` (accuracy/F1/AUC, confusion matrix), `per_query_results.csv` (one row per query × method), `comparison_summary.csv`, `demo_example.json` (one worked case), `query_examples.json`, `run_metadata.json`.
+## What you get
 
-## Limitations
+Results land in `cs725_starter/outputs/`:
 
-- A flip is a change in a **model score**, not a verified probability of earning more.
-- `PASS` means only that this declared policy raised no flag; real feasibility is untested.
-- No returned candidate means this small grid search failed — not that no counterfactual exists.
-- Cost is in arbitrary effort units (1 per extra hour, 20 per occupation change), not money.
-- Excluding `race`/`sex`/`fnlwgt` etc. keeps the prototype small; it is not a fairness claim.
+| File | What is in it |
+|---|---|
+| `classifier_metrics.json` | How well each model did (accuracy, F1, ROC AUC) |
+| `comparison_summary.csv` | How many suggestions flipped the model, and how many passed the rules |
+| `per_query_results.csv` | One row per person tried, for both methods |
+| `demo_example.json` | One full worked example |
+| `demo_dashboard.html` | Interactive page to explore the results (in `cs725_starter/`) |
 
-## Next steps
+On the fake data, the pattern is clear: without rules, almost every suggestion flips the model (99–100 out of 100) but almost none are realistic (0–7). With rules, fewer flip (14–17) — but all of them pass the check.
 
-Same DiCE generator for both methods with matched candidate/time budgets, an independent validator, strict vs relaxed policy comparison, a plausibility proxy, and sensitivity analysis.
+## Project layout
+
+```
+generate_graphs.py        # turns saved results into charts
+graphs/                   # generated charts + gallery page
+cs725_starter/
+  run_demo.py             # train → suggest → check → save → dashboard
+  data_pipeline.py        # loads real data, makes the fake demo data
+  counterfactual.py       # searches for profile changes that flip the model
+  warning_system.py       # the rule checker (Pass / Caution / Blocked)
+  policy.json             # the rules, in one readable file
+  inspect_profile.py      # try a single profile
+  make_dashboard.py       # builds the offline dashboard
+  data/  models/  outputs/
+```
+
+## Good to know
+
+- Flipping the model does **not** mean the person's real income will go up. The model only learned patterns in past data.
+- `PASS` just means "no rule in our short list complained" — not "this will definitely work for you".
+- If FlipCheck finds nothing, it means *this search* found nothing — not that no good change exists.
+- The "cost" in the results is a rough effort score (1 point per extra hour, 20 for changing jobs), not money.
+- Rules are easy to change: edit [policy.json](cs725_starter/policy.json) and the checker follows.
+
+## Ideas for later
+
+- Use a stronger suggestion engine (e.g. DiCE) with the same search budget for both methods, so the comparison is fairer.
+- Add a strict vs relaxed rules comparison.
+- Check that suggested profiles also look like real people in the data.
 
 ---
-*Data: Becker & Kohavi (1996), [Adult — UCI ML Repository](https://doi.org/10.24432/C5XW20) (CC BY 4.0). Detailed prototype notes: [cs725_starter/README.md](cs725_starter/README.md) · TA walkthrough: [cs725_starter/TA_DEMO.md](cs725_starter/TA_DEMO.md)*
+Built with Python, pandas, and scikit-learn. Data credit: Becker & Kohavi (1996), *Adult*, UCI Machine Learning Repository (CC BY 4.0). More detail: [prototype notes](cs725_starter/README.md).
